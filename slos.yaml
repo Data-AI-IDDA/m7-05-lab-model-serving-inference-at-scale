@@ -1,0 +1,95 @@
+service: vision-moderation
+
+slos:
+
+* name: availability_internal
+  sli: >
+  Ratio of successful requests to total valid requests,
+  where success is defined as HTTP status codes 200-499
+  excluding 429, measured at the API gateway.
+  objective: 0.999
+  rolling_window: 30d
+  burn_rate_alerts:
+
+  * severity: page
+    burn_rate: 14.4
+    window: 1h
+  * severity: ticket
+    burn_rate: 6
+    window: 6h
+
+* name: availability_partner_sla
+  sli: >
+  Ratio of successful partner API requests to total partner requests,
+  where success is defined as HTTP status codes 200-499
+  excluding 429 and 408.
+  objective: 0.995
+  rolling_window: 30d
+  burn_rate_alerts:
+
+  * severity: page
+    burn_rate: 10
+    window: 1h
+  * severity: ticket
+    burn_rate: 4
+    window: 12h
+
+* name: latency_p95_sync
+  sli: >
+  Proportion of synchronous inference requests whose
+  end-to-end latency is below 250 ms at p95,
+  measured from first byte received to last byte sent.
+  objective: 0.95
+  rolling_window: 30d
+  burn_rate_alerts:
+
+  * severity: page
+    burn_rate: 12
+    window: 1h
+  * severity: ticket
+    burn_rate: 5
+    window: 6h
+
+* name: latency_p95_partner_refund
+  sli: >
+  Proportion of partner requests whose rolling-hour p95
+  latency remains below 500 ms.
+  objective: 0.995
+  rolling_window: 30d
+  burn_rate_alerts:
+
+  * severity: page
+    burn_rate: 8
+    window: 1h
+  * severity: ticket
+    burn_rate: 4
+    window: 6h
+
+* name: latency_p99_sync
+  sli: >
+  Proportion of synchronous requests whose end-to-end
+  latency is below 400 ms at p99.
+  objective: 0.99
+  rolling_window: 30d
+  burn_rate_alerts:
+
+  * severity: page
+    burn_rate: 10
+    window: 1h
+  * severity: ticket
+    burn_rate: 4
+    window: 12h
+
+* name: error_rate
+  sli: >
+  Proportion of requests not resulting in HTTP 5xx errors.
+  objective: 0.999
+  rolling_window: 30d
+  burn_rate_alerts:
+
+  * severity: page
+    burn_rate: 14
+    window: 30m
+  * severity: ticket
+    burn_rate: 5
+    window: 6h

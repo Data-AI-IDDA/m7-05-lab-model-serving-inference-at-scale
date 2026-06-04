@@ -1,0 +1,41 @@
+service: vision-moderation
+
+slos:
+  - name: availability
+    sli: "Good requests are requests that return 2xx responses, plus expected client-side 4xx responses such as 400, 401, 413, 422, and 429. 5xx responses and timeouts count as bad."
+    objective: 0.997
+    rolling_window: 30d
+    external_sla_reference: "Partners are promised 99.5% availability. This internal SLO is stricter at 99.7% so the team gets alerted before the SLA refund threshold is at risk."
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 14.4
+        window: 1h
+      - severity: ticket
+        burn_rate: 6
+        window: 6h
+
+  - name: latency_p95
+    sli: "Proportion of successful synchronous prediction requests with end-to-end latency less than or equal to 250 ms."
+    objective: 0.95
+    rolling_window: 30d
+    external_sla_reference: "Partners receive refunds if p95 latency exceeds 500 ms over a rolling hour. The internal p95 target is stricter at 250 ms."
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 10
+        window: 1h
+      - severity: ticket
+        burn_rate: 4
+        window: 6h
+
+  - name: latency_p99
+    sli: "Proportion of successful synchronous prediction requests with end-to-end latency less than or equal to 500 ms."
+    objective: 0.99
+    rolling_window: 30d
+    external_sla_reference: "This protects the partner refund condition by alerting when tail latency approaches the 500 ms SLA threshold."
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 10
+        window: 1h
+      - severity: ticket
+        burn_rate: 4
+        window: 6h

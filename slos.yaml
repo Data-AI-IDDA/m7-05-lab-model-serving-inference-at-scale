@@ -1,0 +1,105 @@
+service: vision-moderation
+
+# ---------------------------------------------------------------------------
+# SLO / SLI Specification
+# ---------------------------------------------------------------------------
+# All windows are rolling.  Burn-rate alerts follow the Google SRE
+# multi-window approach: a fast window for paging and a slower window for
+# ticket-level investigation.
+#
+# External SLA promise to partners:
+#   - 99.5 % availability (refunds if breached)
+#   - Refunds if p95 latency > 500 ms over a rolling 1-hour window
+#
+# Internal SLOs are set STRICTER than the external SLA to give engineering
+# time to react before a contractual breach.
+# ---------------------------------------------------------------------------
+
+slos:
+  # ------------------------------------------------------------------
+  # 1. Availability
+  # ------------------------------------------------------------------
+  - name: availability
+    description: >
+      Proportion of non-server-error responses. Directly backs the 99.5 %
+      partner SLA — internal objective is 99.9 % to provide margin.
+    sli: >
+      The ratio of HTTP responses with status codes in {2xx, 3xx, 4xx}
+      (i.e. NOT 5xx and NOT connection-refused / timeout) to the total
+      number of requests received at the load-balancer ingress, measured
+      per rolling 30-day window.
+    objective: 0.999            # stricter than the 99.5 % SLA
+    window: 30d
+    sla_mapping: >
+      External SLA requires 99.5 % availability.  Internal SLO of 99.9 %
+      gives a 0.4 percentage-point buffer (~17 h extra error budget over
+      30 days).
+    burn_rate_alerts:
+      - severity: page          # fast burn → wake someone up
+        burn_rate: 14.4         # 14.4 × normal error rate
+        short_window: 5m        # evidence window
+        long_window: 1h         # confirmation window
+        action: Page on-call via PagerDuty
+      - severity: ticket        # slow burn → file a ticket
+        burn_rate: 6            # 6 × normal error rate
+        short_window: 30m
+        long_window: 6h
+        action: Create P2 Jira ticket for the serving team
+
+  # ------------------------------------------------------------------
+  # 2. Latency — p95
+  # ------------------------------------------------------------------
+  - name: latency_p95
+    description: >
+      95th-percentile end-to-end latency for the synchronous /predict
+      endpoint.  Backs the partner SLA clause that refunds are issued if
+      p95 > 500 ms over a rolling 1-hour window.
+    sli: >
+      The proportion of synchronous /v1/predict requests whose
+      end-to-end latency (measured at the load-balancer, from request
+      received to last response byte sent) is ≤ 250 ms, computed over
+      a rolling 30-day window.
+    objective: 0.95             # 95 % of requests under 250 ms
+    window: 30d
+    sla_mapping: >
+      External SLA threshold is 500 ms at p95 over 1 h.  Internal
+      target of 250 ms at p95 over 30 d provides a 2× latency margin
+      and a much longer evaluation window, ensuring we catch
+      degradation well before SLA breach.
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 14.4
+        short_window: 5m
+        long_window: 1h
+        action: Page on-call — investigate inference pipeline latency
+      - severity: ticket
+        burn_rate: 3
+        short_window: 30m
+        long_window: 6h
+        action: Create P3 ticket for latency investigation
+
+  # ------------------------------------------------------------------
+  # 3. Latency — p99
+  # ------------------------------------------------------------------
+  - name: latency_p99
+    description: >
+      99th-percentile tail latency.  Guards against outlier requests
+      that could indicate GPU stalls, cold-start events, or Redis
+      timeouts.
+    sli: >
+      The proportion of synchronous /v1/predict requests whose
+      end-to-end latency (measured at the load-balancer) is ≤ 500 ms,
+      computed over a rolling 30-day window.
+    objective: 0.99             # 99 % of requests under 500 ms
+    window: 30d
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 14.4
+        short_window: 5m
+        long_window: 1h
+        action: Page on-call — tail-latency spike detected
+      - severity: ticket
+        burn_rate: 6
+        short_window: 1h
+        long_window: 6h
+        action: Create P2 ticket — sustained tail-latency elevation

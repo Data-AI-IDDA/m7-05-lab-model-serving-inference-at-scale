@@ -1,0 +1,122 @@
+# SLO/SLI Specification — Vision Moderation Service
+#
+# All objectives are measured over a rolling 30-day window unless noted otherwise.
+# All latency thresholds are end-to-end (client request received → response sent), in milliseconds.
+# "Good request" definitions are stated per SLO; anything not matching the "good" definition
+# is counted as a bad request and charged against the error budget.
+#
+# Partner SLA: 99.5% availability; refund triggered if p95 latency exceeds 500 ms over a
+# rolling hour. Internal SLOs are intentionally stricter than this SLA. The availability
+# SLO (99.7%) provides a 0.2% incident response buffer — alerts fire while ~40% of the
+# SLA error budget remains, giving time to detect, diagnose, and remediate before a
+# refund becomes payable.
+
+service: vision-moderation
+
+slos:
+
+  - name: availability
+    # SLI: proportion of HTTP requests that return a "good" response.
+    # "Good" is defined as any response with HTTP status 2xx or 4xx (client errors are
+    # the caller's fault and do not indicate service unavailability). "Bad" is defined as
+    # HTTP 5xx, connection timeouts, and responses with no status (dropped connections).
+    # 503s issued by the queue-shedding layer during spikes are counted as bad — they
+    # represent capacity exhaustion, not client error, and must be tracked in the error budget.
+    # Measurement: (count of good requests) / (count of all requests) over the window.
+    sli: >
+      proportion of requests where HTTP status is 2xx or 4xx,
+      measured over a rolling 30-day window;
+      5xx responses, connection resets, and gateway timeouts count as bad
+    objective: 0.997          # internal SLO — stricter than the 0.995 partner SLA
+    window: 30d
+    partner_sla_note: >
+      Partner SLA is 0.995 (99.5%). This internal objective of 0.997 provides a 0.2%
+      error budget buffer (~1,555,200 additional bad requests/month at 300 RPS).
+      Burn-rate alerts fire while the SLA error budget is still ~40% intact.
+    error_budget_requests_per_month: 2332800   # 0.003 × 300 RPS × 86400 × 30
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 14.4
+        window: 1h
+        rationale: >
+          At 14.4× burn the entire monthly budget is exhausted in ~2 days.
+          A 1h window at this rate consumes ~2% of the monthly budget.
+          Indicates an acute outage; on-call engineer must respond immediately.
+      - severity: ticket
+        burn_rate: 6
+        window: 6h
+        rationale: >
+          At 6× burn the monthly budget is exhausted in ~5 days.
+          A 6h window at this rate consumes ~5% of the monthly budget.
+          Indicates a slow error leak; no immediate page but must be investigated
+          within one business day before it threatens the partner SLA buffer.
+
+  - name: latency_p95
+    # SLI: proportion of synchronous endpoint requests with end-to-end latency ≤ 250 ms.
+    # End-to-end is measured from first byte received at the load balancer to last byte
+    # sent in the response. Batch endpoint requests (10% of traffic) are excluded from
+    # this SLO — they operate under a separate latency contract and are queued during spikes.
+    # Measurement: (count of requests with latency ≤ 250 ms) / (count of all sync requests)
+    # over the window.
+    sli: >
+      proportion of synchronous endpoint requests with end-to-end latency at or below 250 ms,
+      measured over a rolling 30-day window;
+      requests exceeding 250 ms count as bad
+    objective: 0.95
+    window: 30d
+    latency_threshold_ms: 250
+    design_note: >
+      250 ms matches the p95 latency budget established in the capacity plan.
+      The SLA refund threshold is p95 > 500 ms over a rolling hour; this SLO fires
+      well before that threshold is approached.
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 14.4
+        window: 1h
+        rationale: >
+          Error budget is 5% (1 - 0.95). At 14.4× burn, monthly budget exhausted in ~2 days.
+          A 1h window at this rate means 14.4% of the hourly-equivalent budget is gone.
+          Indicates sustained latency regression; on-call response required.
+      - severity: ticket
+        burn_rate: 6
+        window: 6h
+        rationale: >
+          At 6× burn, monthly budget exhausted in ~5 days.
+          Indicates gradual latency creep — likely a downstream dependency (Redis, model
+          warm-up) degrading slowly. Investigate before the p95 approaches the 500 ms SLA threshold.
+
+  - name: latency_p99
+    # SLI: proportion of synchronous endpoint requests with end-to-end latency ≤ 400 ms.
+    # Same measurement scope as latency_p95 (synchronous endpoint only, load-balancer to
+    # last byte out). The 400 ms threshold is chosen as a meaningful guard below the
+    # 500 ms SLA refund trigger — if p99 is at 400 ms, p95 is under pressure and we need
+    # to know before a rolling-hour window closes on us.
+    # Measurement: (count of requests with latency ≤ 400 ms) / (count of all sync requests)
+    # over the window.
+    sli: >
+      proportion of synchronous endpoint requests with end-to-end latency at or below 400 ms,
+      measured over a rolling 30-day window;
+      requests exceeding 400 ms count as bad
+    objective: 0.99
+    window: 30d
+    latency_threshold_ms: 400
+    design_note: >
+      The 400 ms ceiling sits 100 ms below the 500 ms SLA refund threshold.
+      p99 degradation at this level is an early warning that tail latency is climbing
+      toward the refund trigger even if p95 has not yet breached its own SLO.
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 14.4
+        window: 1h
+        rationale: >
+          Error budget is 1% (1 - 0.99). At 14.4× burn, monthly budget exhausted in ~2 days.
+          Tighter budget means this alert fires on a smaller absolute volume of slow requests
+          than the p95 alert — appropriate given proximity to the SLA refund threshold.
+      - severity: ticket
+        burn_rate: 6
+        window: 6h
+        rationale: >
+          At 6× burn, monthly budget exhausted in ~5 days.
+          Catches slow tail-latency growth before it triggers the page threshold.
+          Common cause: batch queue depth growing and creating head-of-line pressure
+          on shared Redis or GPU resources.

@@ -1,0 +1,134 @@
+service: vision-moderation
+window: 30d  # all objectives evaluated over a rolling 30-day window
+
+# Partner SLA (external commitment): 99.5% availability; refunds triggered if p95 latency
+# exceeds 500 ms over a rolling hour.
+# Internal SLOs are intentionally stricter to give the team an error-budget buffer
+# before the partner SLA is breached.
+
+slos:
+  - name: availability
+    description: >
+      Fraction of HTTP requests that return a successful response.
+      "Good" = HTTP 2xx or 429 (rate-limited but service is up).
+      "Bad" = HTTP 5xx, connection timeouts (no response within 2 s), or
+      responses dropped at the load balancer.
+      HTTP 4xx (client errors) are excluded from the denominator —
+      they reflect caller mistakes, not service health.
+    sli:
+      type: request_based
+      good_requests: |
+        count of requests where response_status_code in [200, 201, 202, 204, 429]
+        AND response_received = true
+      total_requests: |
+        count of all inbound requests excluding HTTP 4xx
+    objective: 0.998          # internal: 99.8% — stricter than partner SLA of 99.5%
+    rolling_window: 30d
+    partner_sla_note: >
+      External SLA commits to 99.5% availability. Internal objective is 99.8%,
+      giving a 0.3% buffer (~130 extra minutes of allowable downtime/month)
+      before refund obligations are triggered.
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 14.4
+        window: 1h
+        rationale: >
+          At 14.4× burn rate over 1 h, the service would exhaust its monthly
+          error budget in ~2.1 days. Requires immediate on-call response.
+      - severity: ticket
+        burn_rate: 6
+        window: 6h
+        rationale: >
+          At 6× burn rate over 6 h, budget exhausted in ~5 days.
+          Engineer investigation required within next business day.
+      - severity: warning
+        burn_rate: 2
+        window: 24h
+        rationale: >
+          Slow, sustained degradation. Budget exhausted in ~15 days.
+          Review in next weekly ops meeting.
+
+  - name: latency_p95_sync
+    description: >
+      95th-percentile end-to-end latency for the synchronous moderation endpoint
+      (POST /v1/moderate/sync), measured at the load balancer from first byte
+      received to last byte sent. Covers 90% of total traffic.
+    sli:
+      type: request_based
+      good_requests: |
+        count of requests to /v1/moderate/sync
+        where end_to_end_latency_ms <= 250
+      total_requests: |
+        count of all requests to /v1/moderate/sync
+    objective: 0.95           # 95% of requests must complete in ≤ 250 ms
+    rolling_window: 30d
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 14.4
+        window: 1h
+        rationale: >
+          Fast burn: p95 budget depleted at 14.4× rate implies serious
+          latency regression (e.g., GPU saturation). Page immediately.
+      - severity: ticket
+        burn_rate: 6
+        window: 6h
+        rationale: >
+          Moderate burn: likely resource contention or a slow memory leak.
+          File ticket, investigate within 4 hours.
+
+  - name: latency_p99_sync
+    description: >
+      99th-percentile end-to-end latency for the synchronous endpoint.
+      Tracks tail latency experienced by the worst 1% of requests.
+      A separate SLO from p95 to catch long-tail regressions
+      not visible in the p95 signal.
+    sli:
+      type: request_based
+      good_requests: |
+        count of requests to /v1/moderate/sync
+        where end_to_end_latency_ms <= 500
+      total_requests: |
+        count of all requests to /v1/moderate/sync
+    objective: 0.99           # 99% of requests must complete in ≤ 500 ms
+    rolling_window: 30d
+    partner_sla_note: >
+      Partner SLA promises refunds if p95 exceeds 500 ms over a rolling hour.
+      This p99 SLO at 500 ms is stricter: if p99 ≤ 500 ms, then p95 is
+      guaranteed to be below 500 ms, providing a margin before the SLA penalty
+      window activates.
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 14.4
+        window: 1h
+        rationale: >
+          p99 burning at 14.4× over 1 h means ~1.4% of requests already
+          exceed 500 ms — partner SLA refund window may already be active.
+          Page on-call immediately and open partner incident.
+      - severity: ticket
+        burn_rate: 3
+        window: 3h
+        rationale: >
+          Sustained slow burn on tail latency. Investigate Redis slowlogs,
+          GC pauses, and GPU memory fragmentation within 8 hours.
+
+  - name: latency_p95_batch
+    description: >
+      95th-percentile latency for the batch moderation endpoint
+      (POST /v1/moderate/batch), measured end-to-end per batch job completion.
+      Covers 10% of total traffic. Separate SLO due to different latency profile.
+    sli:
+      type: request_based
+      good_requests: |
+        count of batch jobs to /v1/moderate/batch
+        where end_to_end_latency_ms <= 2000
+      total_requests: |
+        count of all batch jobs to /v1/moderate/batch
+    objective: 0.95
+    rolling_window: 30d
+    burn_rate_alerts:
+      - severity: ticket
+        burn_rate: 6
+        window: 6h
+        rationale: >
+          Batch latency burn indicates queue backup or partner-side overload.
+          No immediate page needed; investigate during business hours.

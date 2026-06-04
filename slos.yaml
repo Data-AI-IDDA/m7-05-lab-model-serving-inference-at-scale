@@ -1,0 +1,38 @@
+service: vision-moderation
+slos:
+  - name: availability
+    description: Internal availability target of 99.9% is stricter than the external 99.5% SLA promise to partners.
+    sli: Proportion of valid HTTP requests returning status codes other than 5xx.
+    objective: 0.999
+    window: 30d
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 14.4
+        window: 1h
+      - severity: ticket
+        burn_rate: 6
+        window: 6h
+  - name: latency_p95
+    description: Internal target of 95% of synchronous requests under 250 ms is stricter than the external SLA refund threshold of p95 under 500 ms over a rolling hour.
+    sli: Proportion of valid synchronous HTTP requests with end-to-end latency under 250 ms.
+    objective: 0.95
+    window: 30d
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 14.4
+        window: 1h
+      - severity: ticket
+        burn_rate: 6
+        window: 6h
+  - name: latency_p99
+    description: Internal guardrail for tail latency to prevent SLA breaches.
+    sli: Proportion of valid synchronous HTTP requests with end-to-end latency under 400 ms.
+    objective: 0.99
+    window: 30d
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 14.4
+        window: 1h
+      - severity: ticket
+        burn_rate: 6
+        window: 6h

@@ -1,0 +1,52 @@
+service: vision-moderation
+
+slos:
+
+  - name: availability
+    sli: >
+      Ratio of successful requests to total requests.
+      HTTP 200-499 responses count as successful.
+      HTTP 5xx responses count as failures.
+    objective: 0.999
+    window: rolling_30d
+
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 14.4
+        window: 1h
+
+      - severity: ticket
+        burn_rate: 6
+        window: 6h
+
+  - name: latency_p95
+    sli: >
+      Ratio of synchronous requests with end-to-end
+      latency less than or equal to 250 ms.
+    objective: 0.95
+    window: rolling_30d
+
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 14.4
+        window: 1h
+
+      - severity: ticket
+        burn_rate: 6
+        window: 6h
+
+  - name: latency_p99
+    sli: >
+      Ratio of synchronous requests with end-to-end
+      latency less than or equal to 500 ms.
+    objective: 0.99
+    window: rolling_30d
+
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 14.4
+        window: 1h
+
+      - severity: ticket
+        burn_rate: 6
+        window: 6h

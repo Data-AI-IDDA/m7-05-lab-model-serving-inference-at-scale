@@ -1,0 +1,43 @@
+service: vision-moderation
+slos:
+  - name: availability
+    sli: >-
+      The proportion of valid synchronous API requests that return an HTTP status
+      code other than 5xx. I calculate this using the formula:
+      (count(http_requests_total{status!~"5.."}) / count(http_requests_total))
+    objective: 0.997          # Internal safety target (Stricter than external 99.5% SLA)
+    rolling_window: 30d
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 14.4
+        window: 1h            # Pages me immediately if 2% of the error budget burns in 1 hour
+      - severity: ticket
+        burn_rate: 6.0
+        window: 6h            # Creates a ticket if 5% of the budget burns in 6 hours
+
+  - name: latency_p95
+    sli: >-
+      The proportion of valid synchronous API requests where end-to-end response
+      latency is less than or equal to 250 milliseconds. I track this via the formula:
+      (count(http_request_duration_seconds_bucket{le="0.25"}) / count(http_request_duration_seconds_count))
+    objective: 0.95           # Matches my 250ms budget target for 95% of traffic
+    rolling_window: 30d
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 14.4
+        window: 1h
+      - severity: ticket
+        burn_rate: 3.0
+        window: 12h
+
+  - name: latency_sla_breach
+    sli: >-
+      The proportion of synchronous requests over a rolling 1-hour window that 
+      stay safely below the partner SLA refund threshold of 500ms. I monitor this using:
+      (count(http_request_duration_seconds_bucket{le="0.50"}) / count(http_request_duration_seconds_count))
+    objective: 0.99           # Defensive threshold to alert me BEFORE the rolling hour completely fails
+    rolling_window: 1h        # Custom window explicitly aligned to our partner contract rule
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 1.0        # Immediate page if the system is actively trending toward SLA refunds inside the hour
+        window: 15m

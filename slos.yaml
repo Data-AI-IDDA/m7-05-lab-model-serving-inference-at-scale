@@ -1,0 +1,149 @@
+service: vision-moderation
+description: >
+  Internal SLO specification for the Vision Moderation synchronous inference
+  endpoint. All objectives are stricter than the external partner SLA
+  (99.5% availability; p95 latency ≤ 500 ms over a rolling hour) to provide
+  an error budget buffer before SLA breach triggers refunds.
+
+slos:
+  - name: availability
+    description: >
+      Tracks the proportion of requests that complete successfully.
+      Tied directly to the partner SLA: external SLA is 99.5% over a rolling
+      hour; this internal SLO is set to 99.7% over a rolling 30-day window,
+      giving the team a 0.2 pp buffer to investigate and remediate before
+      contractual obligations are breached.
+    sli:
+      type: request_based
+      definition: >
+        A request is "good" if the HTTP response status code is in {200, 201,
+        202, 204} AND the response was returned within the service boundary
+        (i.e., not a timeout at the load balancer level). Requests that return
+        4xx (client errors: 400, 401, 403, 404, 422) are excluded from both
+        numerator and denominator — they represent caller mistakes, not service
+        failures. Requests that return 429 (rate-limited) are counted as BAD.
+        Requests that return 5xx, time out, or are dropped by the load balancer
+        are counted as BAD.
+      measurement: >
+        good_requests / (total_requests - client_error_requests)
+        measured per minute, aggregated over rolling window.
+    objective: 0.997          # 99.7% — stricter than partner SLA of 99.5%
+    window: 30d               # rolling 30-day window
+    error_budget_minutes: 129.6  # (1 - 0.997) * 30 * 24 * 60 = 129.6 min
+    partner_sla_threshold: 0.995  # external SLA for reference
+    burn_rate_alerts:
+      - name: availability_fast_burn
+        severity: page
+        burn_rate: 14.4
+        window: 1h
+        rationale: >
+          14.4× burn rate over 1h means the 30-day error budget is consumed
+          in ~2 days. This detects a severe outage (e.g., >28 minutes of
+          complete downtime per day) that would breach the partner SLA within
+          hours. Pages on-call immediately.
+      - name: availability_slow_burn
+        severity: ticket
+        burn_rate: 6
+        window: 6h
+        rationale: >
+          6× burn rate over 6h means the 30-day budget is consumed in ~5 days.
+          This detects a steady elevated error rate (e.g., ~1.8% error rate)
+          that needs investigation but is not yet an emergency. Creates a
+          ticket for next business day.
+
+  - name: latency_p95_sync
+    description: >
+      Tracks whether the synchronous endpoint meets the 250 ms p95 latency
+      target. Measured end-to-end from load balancer receipt to last byte sent.
+      The partner SLA defines a refund threshold at p95 > 500 ms over a
+      rolling hour; this SLO at 250 ms is 2× stricter, giving engineers time
+      to detect and correct degradation before the 500 ms SLA threshold.
+    sli:
+      type: request_based
+      definition: >
+        A request is "good" if its end-to-end latency (load balancer ingress
+        timestamp to load balancer egress timestamp) is strictly less than
+        250 ms. Only applies to the synchronous endpoint
+        (path prefix: /v1/moderate). Batch endpoint (/v1/moderate/batch) is
+        excluded from this SLO and covered separately. 4xx responses are
+        excluded from both numerator and denominator (same rationale as
+        availability SLO).
+      measurement: >
+        count(latency_ms < 250 AND path ~ /v1/moderate AND status != 4xx)
+        / count(path ~ /v1/moderate AND status != 4xx)
+        measured per minute, aggregated over rolling window.
+    objective: 0.95           # 95% of eligible sync requests under 250 ms
+    window: 30d
+    error_budget_minutes: 2160  # (1 - 0.95) * 30 * 24 * 60 = 2160 min
+    burn_rate_alerts:
+      - name: latency_p95_fast_burn
+        severity: page
+        burn_rate: 14.4
+        window: 1h
+        rationale: >
+          14.4× burn rate means >72% of requests are missing the 250 ms target
+          over the last hour. At this rate, the rolling-hour p95 will approach
+          500 ms, risking SLA breach. Page on-call immediately.
+      - name: latency_p95_slow_burn
+        severity: ticket
+        burn_rate: 3
+        window: 6h
+        rationale: >
+          3× burn rate over 6h indicates a sustained mild latency regression
+          (e.g., Redis slowdown, under-provisioned replicas). Does not
+          immediately threaten the SLA but warrants investigation.
+
+  - name: latency_p99_sync
+    description: >
+      Tracks tail latency for the synchronous endpoint. A p99 SLO catches
+      systematic queue buildup and pathological request patterns that the p95
+      SLO might miss. No direct partner SLA mapping — this is an internal
+      quality gate.
+    sli:
+      type: request_based
+      definition: >
+        A request is "good" if its end-to-end latency is strictly less than
+        500 ms. Scope and exclusion rules identical to latency_p95_sync.
+        The 500 ms threshold aligns with the partner SLA's p95 threshold:
+        if our p99 exceeds 500 ms, our p95 is almost certainly approaching
+        that boundary as well, making this a leading indicator.
+      measurement: >
+        count(latency_ms < 500 AND path ~ /v1/moderate AND status != 4xx)
+        / count(path ~ /v1/moderate AND status != 4xx)
+        measured per minute, aggregated over rolling window.
+    objective: 0.99           # 99% of eligible sync requests under 500 ms
+    window: 30d
+    error_budget_minutes: 432  # (1 - 0.99) * 30 * 24 * 60 = 432 min
+    burn_rate_alerts:
+      - name: latency_p99_fast_burn
+        severity: page
+        burn_rate: 14.4
+        window: 1h
+        rationale: >
+          14.4× burn rate means >14.4% of requests exceed 500 ms in the last
+          hour — a clear tail latency crisis. Combined with the p95 alert,
+          this gives the on-call engineer signal about whether the issue is
+          broad (both fire) or isolated to the extreme tail (only p99 fires).
+      - name: latency_p99_slow_burn
+        severity: ticket
+        burn_rate: 5
+        window: 6h
+        rationale: >
+          5% of requests missing 500 ms sustained over 6 hours suggests
+          a systematic issue (e.g., a hot shard in Redis, a single slow
+          replica not being shed). Ticket to investigate before it widens.
+
+# ── Partner SLA Alignment Summary ──────────────────────────────────────────
+# External SLA (contractual):
+#   Availability: 99.5% over rolling 1-hour window; breach triggers refunds.
+#   Latency:      p95 ≤ 500 ms over rolling 1-hour window; breach triggers refunds.
+#
+# Internal SLOs (this spec):
+#   Availability: 99.7% over 30 days   → 0.2 pp stricter than SLA
+#   Latency p95:  250 ms over 30 days  → 2× tighter threshold than SLA
+#   Latency p99:  500 ms over 30 days  → catches tail before SLA p95 breaches
+#
+# The fast-burn alerts (14.4× / 1h) are calibrated to fire when the 30-day
+# error budget would be exhausted in ~2 days, giving the team time to
+# remediate before the partner's rolling-1h SLA window accumulates enough
+# bad minutes to trigger refund conditions.

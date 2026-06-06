@@ -2,28 +2,37 @@ service: vision-moderation
 
 slos:
   - name: availability
-    sli: "Proportion of requests not resulting in 5xx, 429, or 408"
+    sli: "Proportion of requests that do not result in 5xx, 429, or 408 responses"
     objective: 0.999
     window: 30d
     burn_rate_alerts:
       - severity: page
         burn_rate: 14.4
         window: 1h
+      - severity: ticket
+        burn_rate: 6
+        window: 6h
 
   - name: latency_p95
-    sli: "Proportion of 2xx requests with latency <= 250ms"
+    sli: "Proportion of successful (2xx) requests with end-to-end latency <= 250ms"
     objective: 0.95
     window: 30d
     burn_rate_alerts:
       - severity: page
         burn_rate: 14.4
         window: 1h
+      - severity: ticket
+        burn_rate: 4
+        window: 6h
 
   - name: latency_p99
-    sli: "Proportion of 2xx requests with latency <= 450ms"
+    sli: "Proportion of successful (2xx) requests with end-to-end latency <= 450ms"
     objective: 0.99
     window: 30d
     burn_rate_alerts:
       - severity: page
         burn_rate: 28.8
         window: 30m
+      - severity: ticket
+        burn_rate: 6
+        window: 6h

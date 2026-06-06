@@ -22,7 +22,7 @@ slos:
         burn_rate: 14.4
         window: 1h
       - severity: ticket
-        burn_rate: 4
+        burn_rate: 6
         window: 6h
 
   - name: latency_p99

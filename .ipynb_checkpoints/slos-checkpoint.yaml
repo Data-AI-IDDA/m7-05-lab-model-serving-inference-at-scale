@@ -1,0 +1,65 @@
+service: vision-moderation
+
+slos:
+  - name: availability
+    sli: >-
+      The proportion of HTTP requests routed by the API gateway to the service
+      that are successfully handled without server-side failure.
+
+      Good requests include:
+      - 2xx (successful responses)
+      - 3xx (valid redirects)
+      - 401, 403, 404 (expected client-side authorization and routing outcomes)
+
+      Bad requests include:
+      - 5xx (server errors)
+      - 429 (rate limiting due to capacity saturation)
+      - 408 (request timeout)
+
+      Formula:
+      Count(2xx + 3xx + 401 + 403 + 404) / Total Routed Requests
+    objective: 0.999
+    rolling_window: 30d
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 14.4
+        window: 1h
+      - severity: ticket
+        burn_rate: 6.0
+        window: 6h
+
+  - name: latency_p95
+    sli: >-
+      The proportion of successful synchronous HTTP requests (2xx responses)
+      with end-to-end latency less than or equal to 250 milliseconds.
+
+      Formula:
+      Count(2xx synchronous requests with latency ≤ 250ms) /
+      Total 2xx synchronous requests
+    objective: 0.95
+    rolling_window: 30d
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 14.4
+        window: 1h
+      - severity: ticket
+        burn_rate: 3.0
+        window: 12h
+
+  - name: latency_p99
+    sli: >-
+      The proportion of successful synchronous HTTP requests (2xx responses)
+      with end-to-end latency less than or equal to 450 milliseconds.
+
+      Formula:
+      Count(2xx synchronous requests with latency ≤ 450ms) /
+      Total 2xx synchronous requests
+    objective: 0.99
+    rolling_window: 30d
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 28.8
+        window: 30m
+      - severity: ticket
+        burn_rate: 6.0
+        window: 6h

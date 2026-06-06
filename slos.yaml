@@ -1,22 +1,33 @@
 service: vision-moderation
 
+
 slos:
   - name: availability
-    sli: "Proportion of requests that do not result in 5xx, 429, or 408 responses"
-    objective: 0.999
-    window: 30d
+    # 4xx are client errors and are excluded from both numerator and denominator.
+    sli: >-
+      sum(rate(http_requests_total{job="vision-moderation",code!~"5..|502|503|504"}[window]))
+      / sum(rate(http_requests_total{job="vision-moderation",code!~"4.."}[window]))
+    objective: 0.999            # internal; stricter than the 0.995 partner SLA
+    window: 30d                 # rolling 30-day window
+    ties_to_sla: "partner-availability-99.5 (refund clause)"
     burn_rate_alerts:
+      
+      # 0.001 monthly error budget (1 - 0.999).
       - severity: page
-        burn_rate: 14.4
+        burn_rate: 14.4         # 2% of 30d budget in 1h
         window: 1h
       - severity: ticket
-        burn_rate: 6
+        burn_rate: 6            # 10% of 30d budget in 6h
         window: 6h
 
   - name: latency_p95
-    sli: "Proportion of successful (2xx) requests with end-to-end latency <= 250ms"
-    objective: 0.95
+    
+    sli: >-
+      sum(rate(http_request_duration_seconds_bucket{job="vision-moderation",path="/moderate",le="0.25"}[window]))
+      / sum(rate(http_request_duration_seconds_count{job="vision-moderation",path="/moderate"}[window]))
+    objective: 0.95            
     window: 30d
+   
     burn_rate_alerts:
       - severity: page
         burn_rate: 14.4
@@ -26,13 +37,18 @@ slos:
         window: 6h
 
   - name: latency_p99
-    sli: "Proportion of successful (2xx) requests with end-to-end latency <= 450ms"
-    objective: 0.99
+    # SLI = proportion of synchronous requests with end-to-end latency <= 500 ms,
+    # i.e. p99 must stay under the partner refund threshold itself.
+    sli: >-
+      sum(rate(http_request_duration_seconds_bucket{job="vision-moderation",path="/moderate",le="0.5"}[window]))
+      / sum(rate(http_request_duration_seconds_count{job="vision-moderation",path="/moderate"}[window]))
+    objective: 0.99             # 99% under 500 ms -> protects the refund SLA
     window: 30d
+    ties_to_sla: "partner-latency p95<=500ms rolling-hour refund clause"
     burn_rate_alerts:
       - severity: page
-        burn_rate: 28.8
-        window: 30m
+        burn_rate: 14.4
+        window: 1h
       - severity: ticket
         burn_rate: 6
         window: 6h

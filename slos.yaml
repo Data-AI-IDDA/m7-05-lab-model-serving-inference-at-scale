@@ -1,0 +1,69 @@
+service: vision-moderation
+
+# Internal SLOs. The partner SLA is 99.5% availability with refunds if p95
+# latency exceeds 500 ms over a rolling hour. The internal targets below are
+# deliberately STRICTER than that external SLA (99.9% > 99.5%; p95 target 250 ms
+# << 500 ms refund line) so we burn engineering budget before we ever burn the
+# contract.
+
+slos:
+  - name: availability
+    # Tied to the partner SLA (99.5%). Internal objective is stricter.
+    sli: >-
+      Proportion of valid synchronous requests answered with an HTTP status
+      below 500 and not 429/503 (overload). good = count(status < 500 AND status
+      not in {429, 503}); total = count(all valid, authenticated requests).
+    objective: 0.999            # 99.9% internal vs 99.5% partner SLA (stricter)
+    window: 30d                 # rolling 30-day
+    burn_rate_alerts:
+      # Fast burn — page. 2% of 30d budget in 1h. Multi-window (1h + 5m) to
+      # avoid alerting on a single transient blip.
+      - severity: page
+        burn_rate: 14.4
+        long_window: 1h
+        short_window: 5m
+      # Slow burn — ticket. 5% of budget in 6h.
+      - severity: ticket
+        burn_rate: 6
+        long_window: 6h
+        short_window: 30m
+      # Very slow burn — ticket. 10% of budget in 3d.
+      - severity: ticket
+        burn_rate: 1
+        long_window: 3d
+        short_window: 6h
+
+  - name: latency_p95
+    sli: >-
+      Proportion of valid synchronous requests with end-to-end server latency
+      (ingress to response flush) <= 250 ms. good = count(latency <= 250ms);
+      total = count(all valid synchronous requests).
+    objective: 0.95             # 95% under 250 ms (refund line is 500 ms)
+    window: 30d                 # rolling 30-day
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 14.4
+        long_window: 1h
+        short_window: 5m
+      - severity: ticket
+        burn_rate: 6
+        long_window: 6h
+        short_window: 30m
+
+  - name: latency_p99
+    sli: >-
+      Proportion of valid synchronous requests with end-to-end server latency
+      <= 400 ms. good = count(latency <= 400ms); total = count(all valid
+      synchronous requests). The 400 ms ceiling sits below the 500 ms partner
+      refund threshold so p99 drift is caught before any refund is owed.
+    objective: 0.99             # 99% under 400 ms
+    window: 30d                 # rolling 30-day
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 14.4
+        long_window: 1h
+        short_window: 5m
+      - severity: ticket
+        burn_rate: 6
+        long_window: 6h
+        short_window: 30m

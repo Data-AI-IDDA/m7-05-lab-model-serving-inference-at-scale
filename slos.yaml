@@ -1,54 +1,68 @@
 service: vision-moderation
 
-
 slos:
   - name: availability
-    # 4xx are client errors and are excluded from both numerator and denominator.
-    sli: >-
-      sum(rate(http_requests_total{job="vision-moderation",code!~"5..|502|503|504"}[window]))
-      / sum(rate(http_requests_total{job="vision-moderation",code!~"4.."}[window]))
-    objective: 0.999            # internal; stricter than the 0.995 partner SLA
-    window: 30d                 # rolling 30-day window
-    ties_to_sla: "partner-availability-99.5 (refund clause)"
+    sli:
+      measurable: |
+        (requests with HTTP status < 500) / (all valid requests to /health and /v1/predict)
+      numerator: count(status < 500)
+      denominator: count(all valid requests)
+    objective: 0.997
+    rolling_window: 30d
+    notes: External customer SLA is 99.5%; internal target is stricter.
     burn_rate_alerts:
-      
-      # 0.001 monthly error budget (1 - 0.999).
       - severity: page
-        burn_rate: 14.4         # 2% of 30d budget in 1h
+        burn_rate: 14.4
         window: 1h
       - severity: ticket
-        burn_rate: 6            # 10% of 30d budget in 6h
-        window: 6h
+        burn_rate: 1
+        window: 3d
 
   - name: latency_p95
-    
-    sli: >-
-      sum(rate(http_request_duration_seconds_bucket{job="vision-moderation",path="/moderate",le="0.25"}[window]))
-      / sum(rate(http_request_duration_seconds_count{job="vision-moderation",path="/moderate"}[window]))
-    objective: 0.95            
-    window: 30d
-   
+    sli:
+      measurable: |
+        (successful /v1/predict requests with latency <= 250 ms) / (all successful sync requests)
+      numerator: count(sync latency_ms <= 250 and status 2xx)
+      denominator: count(successful sync requests)
+    objective: 0.95
+    rolling_window: 30d
     burn_rate_alerts:
       - severity: page
         burn_rate: 14.4
         window: 1h
       - severity: ticket
-        burn_rate: 6
-        window: 6h
+        burn_rate: 1
+        window: 3d
 
   - name: latency_p99
-    # SLI = proportion of synchronous requests with end-to-end latency <= 500 ms,
-    # i.e. p99 must stay under the partner refund threshold itself.
-    sli: >-
-      sum(rate(http_request_duration_seconds_bucket{job="vision-moderation",path="/moderate",le="0.5"}[window]))
-      / sum(rate(http_request_duration_seconds_count{job="vision-moderation",path="/moderate"}[window]))
-    objective: 0.99             # 99% under 500 ms -> protects the refund SLA
-    window: 30d
-    ties_to_sla: "partner-latency p95<=500ms rolling-hour refund clause"
+    sli:
+      measurable: |
+        (successful /v1/predict requests with latency <= 500 ms) / (all successful sync requests)
+      numerator: count(sync latency_ms <= 500 and status 2xx)
+      denominator: count(successful sync requests)
+    objective: 0.99
+    rolling_window: 30d
     burn_rate_alerts:
       - severity: page
         burn_rate: 14.4
         window: 1h
       - severity: ticket
-        burn_rate: 6
-        window: 6h
+        burn_rate: 1
+        window: 3d
+
+  - name: error_rate
+    sli:
+      measurable: |
+        (5xx responses on /v1/predict and /v1/predict-batch) / (all requests)
+      numerator: count(status >= 500)
+      denominator: count(all requests)
+    objective: 0.003
+    rolling_window: 30d
+    notes: Max 0.3% 5xx over rolling window.
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 14.4
+        window: 1h
+      - severity: ticket
+        burn_rate: 1
+        window: 3d

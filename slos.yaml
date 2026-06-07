@@ -1,0 +1,52 @@
+service: vision-moderation
+
+slos:
+  - name: availability
+    rolling_window: 30d
+    sli: >
+      Good requests are all valid requests receiving HTTP
+      2xx or 3xx responses. Requests returning 5xx responses
+      or timing out are considered bad. Client-generated 4xx
+      responses are excluded from the SLI.
+    objective: 0.999
+    external_sla_reference: "Partner SLA = 99.5% availability"
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 14.4
+        window: 1h
+      - severity: ticket
+        burn_rate: 6
+        window: 6h
+
+  - name: latency_p95
+    rolling_window: 30d
+    sli: >
+      Proportion of successful requests whose end-to-end
+      latency is less than or equal to 250 ms measured at
+      the API boundary.
+    objective: 0.95
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 10
+        window: 30m
+      - severity: ticket
+        burn_rate: 4
+        window: 6h
+
+  - name: latency_p99
+    rolling_window: 30d
+    sli: >
+      Proportion of successful requests whose end-to-end
+      latency is less than or equal to 500 ms measured at
+      the API boundary.
+    objective: 0.99
+    external_sla_reference: >
+      Supports partner refund threshold based on p95 latency
+      exceeding 500 ms over a rolling hour.
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 14.4
+        window: 1h
+      - severity: ticket
+        burn_rate: 6
+        window: 12h

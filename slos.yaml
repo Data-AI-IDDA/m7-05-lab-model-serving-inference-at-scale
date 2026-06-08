@@ -2,67 +2,51 @@ service: vision-moderation
 
 slos:
   - name: availability
-    sli:
-      measurable: |
-        (requests with HTTP status < 500) / (all valid requests to /health and /v1/predict)
-      numerator: count(status < 500)
-      denominator: count(all valid requests)
-    objective: 0.997
     rolling_window: 30d
-    notes: External customer SLA is 99.5%; internal target is stricter.
+    sli: >
+      Good requests are all valid requests receiving HTTP
+      2xx or 3xx responses. Requests returning 5xx responses
+      or timing out are considered bad. Client-generated 4xx
+      responses are excluded from the SLI.
+    objective: 0.999
+    external_sla_reference: "Partner SLA = 99.5% availability"
     burn_rate_alerts:
       - severity: page
         burn_rate: 14.4
         window: 1h
       - severity: ticket
-        burn_rate: 1
-        window: 3d
+        burn_rate: 6
+        window: 6h
 
   - name: latency_p95
-    sli:
-      measurable: |
-        (successful /v1/predict requests with latency <= 250 ms) / (all successful sync requests)
-      numerator: count(sync latency_ms <= 250 and status 2xx)
-      denominator: count(successful sync requests)
-    objective: 0.95
     rolling_window: 30d
+    sli: >
+      Proportion of successful requests whose end-to-end
+      latency is less than or equal to 250 ms measured at
+      the API boundary.
+    objective: 0.95
     burn_rate_alerts:
       - severity: page
-        burn_rate: 14.4
-        window: 1h
+        burn_rate: 10
+        window: 30m
       - severity: ticket
-        burn_rate: 1
-        window: 3d
+        burn_rate: 4
+        window: 6h
 
   - name: latency_p99
-    sli:
-      measurable: |
-        (successful /v1/predict requests with latency <= 500 ms) / (all successful sync requests)
-      numerator: count(sync latency_ms <= 500 and status 2xx)
-      denominator: count(successful sync requests)
+    rolling_window: 30d
+    sli: >
+      Proportion of successful requests whose end-to-end
+      latency is less than or equal to 500 ms measured at
+      the API boundary.
     objective: 0.99
-    rolling_window: 30d
+    external_sla_reference: >
+      Supports partner refund threshold based on p95 latency
+      exceeding 500 ms over a rolling hour.
     burn_rate_alerts:
       - severity: page
         burn_rate: 14.4
         window: 1h
       - severity: ticket
-        burn_rate: 1
-        window: 3d
-
-  - name: error_rate
-    sli:
-      measurable: |
-        (5xx responses on /v1/predict and /v1/predict-batch) / (all requests)
-      numerator: count(status >= 500)
-      denominator: count(all requests)
-    objective: 0.003
-    rolling_window: 30d
-    notes: Max 0.3% 5xx over rolling window.
-    burn_rate_alerts:
-      - severity: page
-        burn_rate: 14.4
-        window: 1h
-      - severity: ticket
-        burn_rate: 1
-        window: 3d
+        burn_rate: 6
+        window: 12h

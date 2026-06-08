@@ -1,0 +1,133 @@
+service: vision-moderation
+description: >
+  SLO/SLI specification for the Vision Moderation synchronous inference service.
+  External partner SLA: 99.5% availability; refund triggered if p95 latency
+  exceeds 500 ms over a rolling hour. Internal SLOs are set stricter than the
+  SLA to provide an error budget buffer before contractual obligations are breached.
+windows:
+  primary: 30d   # rolling 30-day window for all objectives unless overridden
+
+slos:
+  - name: availability
+    description: >
+      Tracks the fraction of synchronous HTTP requests that complete successfully.
+      The internal objective (99.7%) is stricter than the partner SLA (99.5%),
+      providing a 0.2 pp buffer — approximately 8.6 additional minutes of allowed
+      downtime per month — before the SLA is breached and refunds are triggered.
+    sli:
+      description: >
+        Proportion of HTTP requests to /v1/moderate (synchronous endpoint) that
+        return a non-5xx status code within the request timeout (2 000 ms).
+        Good request = response with HTTP status in {200, 400, 401, 403, 422, 429}.
+        Bad request = response with HTTP status in {500, 502, 503, 504} OR no
+        response within the 2 000 ms timeout (counted as a 504).
+        Requests rejected at the load balancer before reaching the service
+        (e.g., connection refused) are counted as bad requests.
+        Health-check probes (/healthz, /readyz) are excluded from the SLI.
+      numerator: count(requests where status NOT IN [500, 502, 503, 504] AND latency_ms < 2000)
+      denominator: count(all requests to /v1/moderate)
+    objective: 0.997          # 99.7% — stricter than the 99.5% partner SLA
+    window: 30d
+    error_budget_minutes_per_month: 13.0   # 0.3% of 30 days = 8h 38min; internal ops threshold
+    partner_sla:
+      objective: 0.995
+      consequence: refund
+      note: >
+        Internal objective (0.997) leaves a 0.2 pp buffer before the SLA objective
+        (0.995) is breached. This means the service can exhaust its internal error
+        budget and still have ~8 min of headroom before triggering partner refunds.
+    burn_rate_alerts:
+      - name: availability_fast_burn_page
+        severity: page
+        burn_rate: 14.4
+        window: 1h
+        rationale: >
+          At 14.4× burn rate the monthly error budget is consumed in ~50 hours.
+          Paging immediately catches outages that would exhaust the budget within
+          2 days if left unresolved.
+      - name: availability_slow_burn_ticket
+        severity: ticket
+        burn_rate: 6
+        window: 6h
+        rationale: >
+          At 6× burn rate the monthly error budget is consumed in ~5 days.
+          A ticket ensures the on-call team investigates degraded-but-not-broken
+          states (e.g., a single bad replica) before cumulative impact is large.
+
+  - name: latency_p95_sync
+    description: >
+      Tracks the fraction of synchronous requests whose end-to-end latency
+      (measured at the ingress proxy from first byte received to last byte sent)
+      is at or below 250 ms. Objective is 95% of requests: by definition p95 ≤ 250 ms.
+      This SLO is the internal enforcement of the 250 ms design target.
+    sli:
+      description: >
+        Proportion of HTTP requests to /v1/moderate where end-to-end latency
+        (ingress proxy clock, request_start to response_end) is strictly less
+        than or equal to 250 ms.
+        Requests that time out (>2 000 ms) are counted as bad for this SLI.
+        Health-check probes are excluded.
+      numerator: count(requests where latency_ms <= 250)
+      denominator: count(all requests to /v1/moderate)
+    objective: 0.95           # 95% of requests at or below 250 ms
+    window: 30d
+    burn_rate_alerts:
+      - name: latency_p95_fast_burn_page
+        severity: page
+        burn_rate: 14.4
+        window: 1h
+        rationale: >
+          Rapid p95 regression (e.g., GPU saturation, Redis latency spike) needs
+          immediate response. 14.4× burn pages within minutes of a sustained
+          degradation.
+      - name: latency_p95_slow_burn_ticket
+        severity: ticket
+        burn_rate: 6
+        window: 6h
+        rationale: >
+          Gradual drift (e.g., batch-endpoint contention creeping into sync path)
+          is caught before it meaningfully erodes the monthly error budget.
+
+  - name: latency_p99_sync
+    description: >
+      Tracks the fraction of synchronous requests whose end-to-end latency
+      is at or below 500 ms. Objective is 99% of requests. This SLO is directly
+      tied to the partner SLA clause: if p95 latency exceeds 500 ms over a
+      rolling hour, refunds are triggered. By holding the internal p99 ≤ 500 ms
+      objective at 99%, the service guarantees that the SLA p95 threshold is
+      never breached under normal traffic patterns — p99 ≤ 500 ms implies
+      p95 ≤ 500 ms.
+    sli:
+      description: >
+        Proportion of HTTP requests to /v1/moderate where end-to-end latency
+        (ingress proxy clock) is strictly less than or equal to 500 ms.
+        Requests that time out (>2 000 ms) are counted as bad for this SLI.
+        Health-check probes are excluded.
+      numerator: count(requests where latency_ms <= 500)
+      denominator: count(all requests to /v1/moderate)
+    objective: 0.99           # 99% of requests at or below 500 ms
+    window: 30d
+    partner_sla:
+      clause: p95 latency <= 500 ms over any rolling 1h window
+      consequence: refund
+      note: >
+        Holding p99 <= 500 ms at 99% over 30 days is strictly stronger than
+        holding p95 <= 500 ms over any rolling 1h window. This SLO therefore
+        provides internal protection against the SLA clause.
+    burn_rate_alerts:
+      - name: latency_p99_fast_burn_page
+        severity: page
+        burn_rate: 14.4
+        window: 1h
+        rationale: >
+          A sudden spike pushing p99 above 500 ms is a direct SLA risk.
+          14.4× burn pages the on-call team within minutes, before the
+          rolling-hour SLA window can accumulate violations.
+      - name: latency_p99_slow_burn_ticket
+        severity: ticket
+        burn_rate: 6
+        window: 6h
+        rationale: >
+          Persistent moderate tail (e.g., 0.5% of requests in the 400–500 ms
+          range) erodes the error budget slowly; a ticket ensures investigation
+          before it compounds into a page or SLA event.

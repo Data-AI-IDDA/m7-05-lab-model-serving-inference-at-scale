@@ -1,0 +1,37 @@
+service: vision-moderation
+slos:
+  - name: availability
+    description: "Tracks HTTP availability to safeguard our external 99.5% partner SLA promise."
+    sli: "The proportion of total valid API requests that return an HTTP response status code other than 5xx (Server Error)."
+    objective: 0.998 # 99.8% internal objective is strictly safer than the 99.5% external SLA
+    rolling_window: 30d
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 14.4
+        window: 1h # Fast burn alert: consuming 2% of error budget in 1 hour
+      - severity: ticket
+        burn_rate: 6.0
+        window: 6h # Slow burn alert: consuming 5% of error budget in 6 hours
+
+  - name: latency_p95
+    description: "Ensures the service meets its core user experience budget and stays clear of partner refund penalties."
+    sli: "The proportion of total valid synchronous API requests (/v1/predict) that return a response within 250 milliseconds end-to-end."
+    objective: 0.950 # 95% of requests must complete under 250ms
+    rolling_window: 30d
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 14.4
+        window: 1h
+      - severity: ticket
+        burn_rate: 3.0
+        window: 12h
+
+  - name: latency_p99
+    description: "Guarantees tail-end request stability to prevent hitting the external 500ms refund threshold."
+    sli: "The proportion of total valid synchronous API requests (/v1/predict) that return a response within 400 milliseconds end-to-end."
+    objective: 0.990 # 99% of requests must complete under 400ms (Internal cushion below 500ms SLA)
+    rolling_window: 30d
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 14.4
+        window: 1h

@@ -1,0 +1,32 @@
+service: vision-moderation
+slos:
+  - name: availability
+    sli: "Proportion of requests where HTTP status code is NOT in the 5xx range, over total valid requests."
+    objective: 0.999          # Internal target is 99.9%, stricter than the 99.5% partner SLA promise.
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 14.4
+        window: 1h
+      - severity: ticket
+        burn_rate: 6
+        window: 6h
+  - name: latency_p95
+    sli: "Proportion of requests with end-to-end latency <= 250 ms."
+    objective: 0.95           # Targets the budget of 250ms. Stricter than SLA which penalizes at 500ms.
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 14.4
+        window: 1h
+      - severity: ticket
+        burn_rate: 6
+        window: 6h
+  - name: latency_p99
+    sli: "Proportion of requests with end-to-end latency <= 500 ms."
+    objective: 0.99           # Safety net for the SLA refund threshold.
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 14.4
+        window: 1h
+      - severity: ticket
+        burn_rate: 6
+        window: 6h

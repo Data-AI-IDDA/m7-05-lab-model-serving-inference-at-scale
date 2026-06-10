@@ -1,0 +1,115 @@
+service: vision-moderation
+
+slos:
+
+  # ── 1. AVAILABILITY ──────────────────────────────────────────────
+  # Partner SLA: 99.5% availability with refunds if breached.
+  # Internal SLO is set to 99.7% — stricter than external SLA —
+  # so we exhaust internal budget and get alerted before the partner
+  # SLA is at risk.
+  - name: availability
+    sli:
+      description: >
+        Proportion of HTTP requests to /v1/moderate (sync) and /v1/moderate/batch
+        that return a status code in [200, 201, 202, 204].
+        Requests returning 429 (rate-limited by us) count as BAD.
+        Requests returning 5xx count as BAD.
+        Client errors 400, 401, 403, 422 count as GOOD (fault is caller's).
+        Health-check and metrics scrape traffic (/healthz, /metrics) is excluded.
+      good_request: "http_status in [200,201,202,204]"
+      total_request: "all requests excluding /healthz and /metrics"
+    objective: 0.997        # internal target — stricter than partner SLA of 0.995
+    partner_sla: 0.995      # external commitment; refunds triggered if breached
+    rolling_window: 30d
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 14.4
+        window: 1h
+        rationale: >
+          14.4x burn for 1h consumes 2% of the 30-day error budget.
+          At this rate the full budget is exhausted in ~2 days.
+          Page the on-call immediately.
+      - severity: page
+        burn_rate: 6
+        window: 6h
+        rationale: >
+          6x burn for 6h consumes 5% of budget.
+          Slower burn but still critical over a shift — page if sustained.
+      - severity: ticket
+        burn_rate: 3
+        window: 24h
+        rationale: >
+          3x burn over 24h = 10% budget gone in a day. Not an emergency
+          but warrants a ticket and investigation before next on-call handoff.
+
+  # ── 2. LATENCY p95 (sync endpoint) ──────────────────────────────
+  - name: latency_p95
+    sli:
+      description: >
+        Proportion of requests to /v1/moderate (synchronous path only)
+        whose end-to-end latency — measured from first byte received at the
+        load balancer to last byte sent in the response — is strictly under 250 ms.
+        An objective of 0.95 means exactly that 95% of requests must complete
+        under 250 ms, which is equivalent to defining p95 latency <= 250 ms.
+        Batch endpoint (/v1/moderate/batch) is excluded from this SLO.
+      good_request: "end_to_end_latency_ms < 250"
+      total_request: "all requests to /v1/moderate excluding /healthz"
+    objective: 0.95
+    rolling_window: 30d
+    notes: >
+      Partner SLA states refunds if p95 latency exceeds 500 ms over a rolling hour.
+      This internal SLO targets 250 ms — 2x stricter — so we alert and act
+      well before the 500 ms SLA threshold is breached.
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 14.4
+        window: 1h
+        rationale: >
+          Rapid latency degradation — p95 consistently over 250 ms.
+          Page immediately; likely a replica crash or GPU saturation.
+      - severity: page
+        burn_rate: 6
+        window: 6h
+        rationale: >
+          Sustained latency spike over a full shift.
+          Investigate Redis latency, autoscaling lag, or traffic mix shift.
+      - severity: ticket
+        burn_rate: 3
+        window: 24h
+        rationale: >
+          Gradual p95 creep over a day. Investigate batch/sync
+          traffic mix, Redis connection pool, or replica count drift.
+
+  # ── 3. LATENCY p99 (sync endpoint) ──────────────────────────────
+  - name: latency_p99
+    sli:
+      description: >
+        Proportion of requests to /v1/moderate (synchronous path only)
+        whose end-to-end latency is strictly under 400 ms.
+        An objective of 0.99 means 99% of requests must complete under 400 ms,
+        equivalent to defining p99 latency <= 400 ms.
+        p99 budget set to 400 ms — leaving 100 ms below the partner SLA
+        hard limit of 500 ms for network jitter and measurement overhead.
+      good_request: "end_to_end_latency_ms < 400"
+      total_request: "all requests to /v1/moderate excluding /healthz"
+    objective: 0.99
+    rolling_window: 30d
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 14.4
+        window: 1h
+        rationale: >
+          p99 tail is spiking — 1% of users seeing > 400 ms at a fast burn rate.
+          Likely queueing buildup or a single slow replica. Page on-call.
+      - severity: page
+        burn_rate: 6
+        window: 6h
+        rationale: >
+          Sustained p99 elevation over a shift — not a transient spike.
+          Investigate memory pressure, GC pauses, or downstream Redis latency.
+      - severity: ticket
+        burn_rate: 3
+        window: 24h
+        rationale: >
+          Gradual p99 creep over a day. Check for memory leaks,
+          GC pauses, or Redis connection pool exhaustion.

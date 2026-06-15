@@ -1,0 +1,71 @@
+service: vision-moderation
+
+slos:
+  # Tied to the partner SLA (99.5% availability with refunds).
+  # Internal objective (99.9%) is stricter than the external promise (99.5%).
+  - name: availability
+    sli: proportion of all requests (sync + batch) that complete with a non-5xx status and without a gateway timeout
+    objective: 0.999          # over a rolling 30-day window
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 14.4
+        window: 1h
+      - severity: ticket
+        burn_rate: 6
+        window: 6h
+
+  # Day-to-day operating target for the synchronous endpoint —
+  # matches the 250ms p95 budget from capacity-plan.md.
+  - name: latency_p95_sync
+    sli: proportion of synchronous-endpoint requests with end-to-end latency <= 250ms
+    objective: 0.95            # over a rolling 30-day window
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 14.4
+        window: 1h
+      - severity: ticket
+        burn_rate: 6
+        window: 6h
+
+  # Tail-latency guard for the synchronous endpoint — gives margin
+  # before any request approaches the 500ms partner SLA threshold.
+  - name: latency_p99_sync
+    sli: proportion of synchronous-endpoint requests with end-to-end latency <= 400ms
+    objective: 0.99            # over a rolling 30-day window
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 14.4
+        window: 1h
+      - severity: ticket
+        burn_rate: 6
+        window: 6h
+
+  # Directly tied to the partner SLA's 500ms refund threshold
+  # ("refunds if p95 latency exceeds 500ms over a rolling hour").
+  # The SLA implies ~95% of requests <= 500ms; an internal objective of
+  # 0.98, measured continuously on a 30-day rolling window, is stricter
+  # on both the pass rate and the measurement cadence — so drift toward
+  # a breach is visible long before any single rolling hour fails.
+  - name: sla_latency_sync
+    sli: proportion of synchronous-endpoint requests with end-to-end latency <= 500ms
+    objective: 0.98            # over a rolling 30-day window; SLA's implicit bar is ~0.95 over 1h
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 14.4
+        window: 1h
+      - severity: ticket
+        burn_rate: 6
+        window: 6h
+
+  # Separate, looser SLO for the partner-facing batch endpoint
+  # (10% of traffic, not bound by the sync latency budget).
+  - name: latency_p95_batch
+    sli: proportion of batch-endpoint requests with end-to-end latency <= 5000ms
+    objective: 0.95            # over a rolling 30-day window
+    burn_rate_alerts:
+      - severity: ticket
+        burn_rate: 6
+        window: 6h
+      - severity: ticket
+        burn_rate: 1
+        window: 3d

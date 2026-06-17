@@ -1,0 +1,49 @@
+service: vision-moderation
+
+# Partner SLA (external): 99.5% availability, refunds if p95 latency > 500 ms over a
+# rolling hour. Internal SLOs below are deliberately stricter so we get paged and burn
+# error budget well before we ever owe a refund.
+
+slos:
+  - name: availability
+    # "Good" = the request got a usable answer. 2xx and intentional 4xx client errors
+    # (400/401/403/422) count as good — those are the caller's fault, not ours.
+    # Bad = server-side failures: 500/502/503/504, and 429s we emit from load-shedding.
+    sli: proportion of requests with response NOT in {500,502,503,504,429}, over a rolling 30-day window
+    objective: 0.999          # internal 99.9% > external SLA 99.5% — ~5x stricter on error budget
+    window: 30d
+    burn_rate_alerts:
+      - severity: page        # fast burn: 2% of 30d budget in 1h
+        burn_rate: 14.4
+        window: 1h
+      - severity: ticket      # slow burn: 5% of 30d budget in 6h
+        burn_rate: 6
+        window: 6h
+
+  - name: latency_p95
+    # End-to-end = first byte in at the ingress to last byte out, measured server-side.
+    sli: proportion of sync requests with end-to-end latency <= 250 ms, over a rolling 30-day window
+    objective: 0.95
+    window: 30d
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 14.4
+        window: 1h
+      - severity: ticket
+        burn_rate: 6
+        window: 6h
+
+  - name: latency_p99
+    # Directly tied to the partner SLA's 500 ms p95-over-1h refund clause. We hold the
+    # internal line at 400 ms on p99 (tighter percentile AND tighter threshold than the
+    # 500 ms / p95 the SLA refunds on), so a refund-triggering hour can't sneak up on us.
+    sli: proportion of sync requests with end-to-end latency <= 400 ms, over a rolling 30-day window
+    objective: 0.99
+    window: 30d
+    burn_rate_alerts:
+      - severity: page
+        burn_rate: 14.4
+        window: 1h
+      - severity: ticket
+        burn_rate: 6
+        window: 6h
